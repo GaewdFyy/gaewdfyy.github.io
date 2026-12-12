@@ -108,25 +108,26 @@
   
 
 
-<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 
+
+<link rel="preload" href="/fonts/maple-mono-var.woff2" as="font" type="font/woff2" crossorigin>
 
 <style>
   @font-face {
-    font-family: 'Comic Mono';
+    font-family: 'Maple Mono';
     font-style: normal;
-    font-weight: 400;
+    /* 可变字体：一条规则覆盖 wght 100–800，不必按字重声明多份 */
+    font-weight: 100 800;
     font-display: swap;
-    src: url(https://cdn.jsdelivr.net/npm/@fontsource/comic-mono@5.3.0/files/comic-mono-latin-400-normal.woff2) format('woff2'),
-         url(https://cdn.jsdelivr.net/npm/@fontsource/comic-mono@5.3.0/files/comic-mono-latin-400-normal.woff) format('woff');
+    src: url('/fonts/maple-mono-var.woff2') format('woff2');
   }
   @font-face {
-    font-family: 'Comic Mono';
-    font-style: normal;
-    font-weight: 700;
+    font-family: 'Maple Mono';
+    font-style: italic;
+    /* 真斜体。不 preload，按需加载，避免普通页面白付 149KB */
+    font-weight: 100 800;
     font-display: swap;
-    src: url(https://cdn.jsdelivr.net/npm/@fontsource/comic-mono@5.3.0/files/comic-mono-latin-700-normal.woff2) format('woff2'),
-         url(https://cdn.jsdelivr.net/npm/@fontsource/comic-mono@5.3.0/files/comic-mono-latin-700-normal.woff) format('woff');
+    src: url('/fonts/maple-mono-italic-var.woff2') format('woff2');
   }
 </style>
 
@@ -421,9 +422,9 @@
             
               <div class="markdown-body">
                 
-                <link rel="stylesheet" type="text&#x2F;css" href="https://cdn.jsdelivr.net/npm/hexo-tag-hint@0.3.1/dist/hexo-tag-hint.min.css"><p><strong>163music</strong></p>
+                <link rel="stylesheet" type="text&#x2F;css" href="https://cdn.jsdelivr.net/npm/hexo-tag-hint@0.3.1/dist/hexo-tag-hint.min.css"><link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/hint.css/2.4.1/hint.min.css"><p><strong>163music</strong></p>
 
-    <div id="aplayer-cVZUHAml" class="aplayer aplayer-tag-marker meting-tag-marker" data-id="13834326098" data-server="netease" data-type="playlist" data-mode="circulation" data-autoplay="false" data-mutex="true" data-listmaxheight="340px" data-preload="auto" data-theme="#ad7a86"></div>
+    <div id="aplayer-oLwXEVOw" class="aplayer aplayer-tag-marker meting-tag-marker" data-id="13834326098" data-server="netease" data-type="playlist" data-mode="circulation" data-autoplay="false" data-mutex="true" data-listmaxheight="340px" data-preload="auto" data-theme="#ad7a86"></div>
 
 <pre><code class="hljs">    &#123;% meting "13834326098" "netease" "playlist" %&#125;
 </code></pre>
@@ -567,29 +568,27 @@
   
     <article id="comments" lazyload>
       
+  <div id="twikoo"></div>
   <script type="text/javascript">
     Fluid.utils.loadComments('#comments', function() {
-      var light = 'github-light';
-      var dark = 'github-dark';
-      var schema = document.documentElement.getAttribute('data-user-color-scheme');
-      if (schema === 'dark') {
-        schema = dark;
-      } else {
-        schema = light;
-      }
-      window.UtterancesThemeLight = light;
-      window.UtterancesThemeDark = dark;
-      var s = document.createElement('script');
-      s.setAttribute('src', 'https://utteranc.es/client.js');
-      s.setAttribute('repo', 'gaewdfyy/gaewdfyy.github.io');
-      s.setAttribute('issue-term', 'pathname');
-      
-      s.setAttribute('label', 'utterances');
-      
-      s.setAttribute('theme', schema);
-      s.setAttribute('crossorigin', 'anonymous');
-      document.getElementById('comments').appendChild(s);
-    })
+      Fluid.utils.createScript('https://lib.baomitu.com/twikoo/1.6.8/twikoo.all.min.js', function() {
+        var options = Object.assign(
+          {"envId":"https://gaewdfyy.netlify.app/.netlify/functions/twikoo","path":"window.location.pathname"},
+          {
+            el: '#twikoo',
+            path: 'window.location.pathname',
+            onCommentLoaded: function() {
+              Fluid.utils.listenDOMLoaded(function() {
+                var imgSelector = '#twikoo .tk-content img:not(.tk-owo-emotion)';
+                Fluid.plugins.imageCaption(imgSelector);
+                Fluid.plugins.fancyBox(imgSelector);
+              });
+            }
+          }
+        )
+        twikoo.init(options)
+      });
+    });
   </script>
   <noscript>Please enable JavaScript to view the comments</noscript>
 

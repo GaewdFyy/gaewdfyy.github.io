@@ -111,25 +111,26 @@
   
 
 
-<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 
+
+<link rel="preload" href="/fonts/maple-mono-var.woff2" as="font" type="font/woff2" crossorigin>
 
 <style>
   @font-face {
-    font-family: 'Comic Mono';
+    font-family: 'Maple Mono';
     font-style: normal;
-    font-weight: 400;
+    /* 可变字体：一条规则覆盖 wght 100–800，不必按字重声明多份 */
+    font-weight: 100 800;
     font-display: swap;
-    src: url(https://cdn.jsdelivr.net/npm/@fontsource/comic-mono@5.3.0/files/comic-mono-latin-400-normal.woff2) format('woff2'),
-         url(https://cdn.jsdelivr.net/npm/@fontsource/comic-mono@5.3.0/files/comic-mono-latin-400-normal.woff) format('woff');
+    src: url('/fonts/maple-mono-var.woff2') format('woff2');
   }
   @font-face {
-    font-family: 'Comic Mono';
-    font-style: normal;
-    font-weight: 700;
+    font-family: 'Maple Mono';
+    font-style: italic;
+    /* 真斜体。不 preload，按需加载，避免普通页面白付 149KB */
+    font-weight: 100 800;
     font-display: swap;
-    src: url(https://cdn.jsdelivr.net/npm/@fontsource/comic-mono@5.3.0/files/comic-mono-latin-700-normal.woff2) format('woff2'),
-         url(https://cdn.jsdelivr.net/npm/@fontsource/comic-mono@5.3.0/files/comic-mono-latin-700-normal.woff) format('woff');
+    src: url('/fonts/maple-mono-italic-var.woff2') format('woff2');
   }
 </style>
 
@@ -424,7 +425,7 @@
             
               <div class="markdown-body">
                 
-                <link rel="stylesheet" type="text&#x2F;css" href="https://cdn.jsdelivr.net/npm/hexo-tag-hint@0.3.1/dist/hexo-tag-hint.min.css"><h1 id="前言"><a href="#前言" class="headerlink" title="前言"></a>前言</h1><p>本文章会教你如何解锁Bootloader，刷机，获取Root权限，救砖等操作<br>在开始之前，请你确保有一台可以解锁Bootloader以及可以刷机的小米手机，和一台Windows 7及以上的电脑。<br>本文将会以Redmi 9A来演示<br>务必全部看完再操作。<br>话不多说，准备开始吧！</p>
+                <link rel="stylesheet" type="text&#x2F;css" href="https://cdn.jsdelivr.net/npm/hexo-tag-hint@0.3.1/dist/hexo-tag-hint.min.css"><link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/hint.css/2.4.1/hint.min.css"><h1 id="前言"><a href="#前言" class="headerlink" title="前言"></a>前言</h1><p>本文章会教你如何解锁Bootloader，刷机，获取Root权限，救砖等操作<br>在开始之前，请你确保有一台可以解锁Bootloader以及可以刷机的小米手机，和一台Windows 7及以上的电脑。<br>本文将会以Redmi 9A来演示<br>务必全部看完再操作。<br>话不多说，准备开始吧！</p>
 <h1 id="准备工作"><a href="#准备工作" class="headerlink" title="准备工作"></a>准备工作</h1><h2 id="刷机前的设置"><a href="#刷机前的设置" class="headerlink" title="刷机前的设置"></a>刷机前的设置</h2><p>首先打开 <strong>设置</strong> - <strong>我的设备</strong> - <strong>全部参数</strong><br>连续点击7次 <strong>MIUI版本</strong>  开启开发者模式</p>
 <p>然后回到<strong>设置</strong>  点击 <strong>更多设置</strong> - <strong>开发者选项</strong><br>打开 <strong>OEM解锁</strong> 和<strong>USB调试</strong><br>然后点击 <strong>设备解锁状态</strong>  点击下方 <strong>绑定账号和设备</strong>  </p>
 <img src="https://img.gaewdfyy.top/blog/67cd0d2f066befcec6e19394.jpg" srcset="/img/loading.gif" lazyload alt="设备解锁状态" style="width: 30%; height: auto;">
@@ -785,29 +786,27 @@ Kitsune Magisk是一个开源的第三方的Magisk管理端： [Kitsune Magisk](
   
     <article id="comments" lazyload>
       
+  <div id="twikoo"></div>
   <script type="text/javascript">
     Fluid.utils.loadComments('#comments', function() {
-      var light = 'github-light';
-      var dark = 'github-dark';
-      var schema = document.documentElement.getAttribute('data-user-color-scheme');
-      if (schema === 'dark') {
-        schema = dark;
-      } else {
-        schema = light;
-      }
-      window.UtterancesThemeLight = light;
-      window.UtterancesThemeDark = dark;
-      var s = document.createElement('script');
-      s.setAttribute('src', 'https://utteranc.es/client.js');
-      s.setAttribute('repo', 'gaewdfyy/gaewdfyy.github.io');
-      s.setAttribute('issue-term', 'pathname');
-      
-      s.setAttribute('label', 'utterances');
-      
-      s.setAttribute('theme', schema);
-      s.setAttribute('crossorigin', 'anonymous');
-      document.getElementById('comments').appendChild(s);
-    })
+      Fluid.utils.createScript('https://lib.baomitu.com/twikoo/1.6.8/twikoo.all.min.js', function() {
+        var options = Object.assign(
+          {"envId":"https://gaewdfyy.netlify.app/.netlify/functions/twikoo","path":"window.location.pathname"},
+          {
+            el: '#twikoo',
+            path: 'window.location.pathname',
+            onCommentLoaded: function() {
+              Fluid.utils.listenDOMLoaded(function() {
+                var imgSelector = '#twikoo .tk-content img:not(.tk-owo-emotion)';
+                Fluid.plugins.imageCaption(imgSelector);
+                Fluid.plugins.fancyBox(imgSelector);
+              });
+            }
+          }
+        )
+        twikoo.init(options)
+      });
+    });
   </script>
   <noscript>Please enable JavaScript to view the comments</noscript>
 
