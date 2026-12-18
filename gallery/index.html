@@ -405,6 +405,13 @@
       aspect-ratio: var(--ar, 3 / 2);
       background: var(--skeleton-base);
       -webkit-tap-highlight-color: transparent;
+      /* Scroll Reveal 参数（桌面 / 移动端共用同一套）：初始下移、模糊、时长、缓动；
+         同一行按列错峰的延迟由 JS 写入 --reveal-delay */
+      --reveal-y: 28px;
+      --reveal-blur: 10px;
+      --reveal-dur: 0.85s;
+      --reveal-ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --reveal-delay: 0ms;
     }
 
     /* 骨架占位层：与卡片同尺寸同圆角，图片就绪后随 .is-loading 移除而淡出 */
@@ -454,6 +461,38 @@
     }
     .gallery-item.is-loading img { opacity: 0; filter: blur(12px); }
     .gallery-item:hover img { transform: scale(1.05); }
+
+    /* ── Scroll Reveal：滚动进入视口的图片从下方上浮 + 透明/模糊 → 就位清晰 ──
+       作用在卡片内的媒体层（图片 + 悬停文案），与图片加载渐清、悬停/聚焦缩放互不干扰。
+       .reveal-pending 只由 JS 加在渲染时不在视口内的项上，首屏项不参与（骨架即时可见）。 */
+    .gallery-reveal {
+      position: absolute; inset: 0; z-index: 2;
+      border-radius: inherit;
+    }
+    /* 创建阶段先关闭过渡：.reveal-pending 必须在首次绘制前就位（由 JS 在创建时一并加上），
+       避免从基础态反向淡出；排版分类完成后由 JS 立即移除本类恢复过渡 */
+    .gallery-item.reveal-init .gallery-reveal { transition: none !important; }
+    /* 初始态：透明、下移 28px、模糊 10px */
+    .gallery-item.reveal-pending .gallery-reveal {
+      opacity: 0;
+      transform: translate3d(0, var(--reveal-y), 0);
+      filter: blur(var(--reveal-blur));
+      will-change: opacity, transform, filter;
+      transition:
+        opacity   var(--reveal-dur) var(--reveal-ease) var(--reveal-delay),
+        transform var(--reveal-dur) var(--reveal-ease) var(--reveal-delay),
+        filter    var(--reveal-dur) var(--reveal-ease) var(--reveal-delay);
+    }
+    /* 结束态（.is-revealing）：上浮到位、完全不透明、完全清晰；
+       过渡结束后 JS 移除两个状态类，回到无过渡、无合成层的基础态 */
+    .gallery-item.reveal-pending.is-revealing .gallery-reveal {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+      filter: blur(0px);
+      will-change: auto;
+    }
+    /* 等待显现期间骨架保持可见（即使图片已提前加载完成），开始显现时才淡出 */
+    .gallery-item.reveal-pending:not(.is-revealing) .gallery-skeleton { opacity: 1; }
 
     .item-hover-caption {
       position: absolute; inset: 0; z-index: 3; border-radius: 10px;
@@ -592,6 +631,11 @@
       .sidebar-subtitle { font-size: 0.58rem; letter-spacing: 0.1em; }
 
       .gallery-wrap { padding: 1.8rem 1.25rem 4rem; }
+
+      /* 移动端图廊：每行两张；横向图片（.is-landscape，宽 > 高）占满整行，每行一张
+         （Masonry 按列跨度自动把 100% 宽的卡片放到整行，竖图仍两列错落） */
+      .grid-sizer, .gallery-item { width: calc(50% - 8px); }
+      .gallery-item.is-landscape { width: 100%; }
       
       .detail-overlay { align-items: flex-end; }
       .detail-panel {
@@ -625,11 +669,17 @@
         .gallery-item.is-focused img { transform: scale(1.03); }
       }
     }
-    @media (max-width: 640px) {
-      .grid-sizer, .gallery-item { width: calc(50% - 8px); }
-    }
-    @media (max-width: 420px) {
-      .grid-sizer, .gallery-item { width: 100%; margin-bottom: 10px; }
+    @media (max-width: 480px) {
+      /* 窄屏手机：双列紧凑排布 + 收紧卡片说明文字，避免小卡片被长标题遮挡 */
+      .gallery-wrap { padding: 1.5rem 0.85rem 3.5rem; }
+      .grid-sizer, .gallery-item { width: calc(50% - 5px); margin-bottom: 10px; }
+      .gutter-sizer { width: 10px; }
+      .item-hover-caption { padding: 0.6rem 0.55rem 0.55rem; }
+      .caption-en {
+        font-size: 1.02rem; line-height: 1.16;
+        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+      }
+      .caption-zh { font-size: 0.72rem; letter-spacing: 0.1em; margin-top: 0.1rem; }
     }
 
     /* ── 尊重「减少动态效果」偏好 ────────────────────────────── */
@@ -647,6 +697,11 @@
       .gallery-item.is-loading .gallery-skeleton::after { animation: none; opacity: 0; }
       .gallery-progress, .gallery-progress-bar { transition: none !important; }
       .gallery-progress.is-indeterminate .gallery-progress-bar { animation-duration: 2.6s; }
+      /* Scroll Reveal：去掉上浮与模糊，进入视口时即时显现（仅保留瞬时显隐切换） */
+      .gallery-item.reveal-pending .gallery-reveal {
+        transform: none !important; filter: none !important;
+        transition: none !important;
+      }
     }
   </style>
 </head>
@@ -1146,11 +1201,15 @@ function layoutGrid(grid) {
 /* ── 单张图片：骨架占位 → 模糊渐清；每张独立管理自己的加载状态 ── */
 function createGalleryItem(photo) {
   const item = document.createElement('div');
-  item.className = 'gallery-item is-loading';
+  // 创建即预置待显现态（reveal-init 关闭过渡，避免首次绘制时反向播放）；
+  // 排版完成后 setupScrollReveal 会把视口内的项移出待显现态
+  item.className = 'gallery-item is-loading reveal-pending reveal-init';
 
   // 构建时写入的真实宽高比 → 占位区域与最终显示尺寸完全一致（避免布局偏移）
   const metaRatio = (photo.w > 0 && photo.h > 0) ? photo.w / photo.h : null;
   if (metaRatio) item.style.setProperty('--ar', String(metaRatio));
+  // 横向图片（宽 > 高）：移动端两列布局下占满整行（CSS .is-landscape），桌面/平板多列不受影响
+  if (photo.w > 0 && photo.h > 0 && photo.w > photo.h) item.classList.add('is-landscape');
 
   const skeleton = document.createElement('div');
   skeleton.className = 'gallery-skeleton';
@@ -1166,7 +1225,13 @@ function createGalleryItem(photo) {
   cap.className = 'item-hover-caption';
   cap.innerHTML = `<span class="caption-en">${photo.title}</span><span class="caption-zh">${photo.loc}</span>`;
 
-  item.append(skeleton, img, cap);
+  // 媒体层承载图片 + 悬停文案：滚动显现（上浮 / 模糊）作用于这一层，
+  // 与图片加载 blur-up、悬停 / 聚焦缩放（作用在 img 上）互不干扰
+  const revealLayer = document.createElement('div');
+  revealLayer.className = 'gallery-reveal';
+  revealLayer.append(img, cap);
+
+  item.append(skeleton, revealLayer);
   item.addEventListener('click', () => openDetail(photo, img));
 
   /* —— 图片状态机（闭包私有，重复事件只会生效一次） —— */
@@ -1183,13 +1248,16 @@ function createGalleryItem(photo) {
     progress.tick();
   }
 
-  /* 元数据缺失或与实际尺寸不符时，按真实比例修正占位后再显现（正常路径不会触发重排） */
+  /* 元数据缺失或与实际尺寸不符时，按真实比例 / 横竖方向修正占位后再显现（正常路径不会触发重排） */
   function correctAspect() {
     const nw = img.naturalWidth, nh = img.naturalHeight;
     if (!(nw > 0 && nh > 0)) return;
     const actual = nw / nh;
+    const wasLandscape = item.classList.contains('is-landscape');
+    const isLandscape = nw > nh;
+    if (wasLandscape !== isLandscape) item.classList.toggle('is-landscape', isLandscape);
     const current = parseFloat(item.style.getPropertyValue('--ar'));
-    if (Number.isFinite(current) && Math.abs(current - actual) < 0.005) return;
+    if (wasLandscape === isLandscape && Number.isFinite(current) && Math.abs(current - actual) < 0.005) return;
     item.style.setProperty('--ar', String(actual));
     relayoutGallery();
   }
@@ -1331,9 +1399,131 @@ function renderGallery() {
   progress.begin(firstBatch.length);
   firstBatch.forEach(ctrl => ctrl.markTracked(visibleSet.has(ctrl) ? 'high' : ''));
 
+  // 滚动显现：渲染时不在视口内的项进入待显现态（首屏可见项不参与，骨架即时出现）
+  setupScrollReveal();
+
   updateSubActive();
   updateScrollObserver(); // 移动端滚动聚焦重新绑定
 }
+
+/* ══════════════════════════════════════════════════════════════
+   SCROLL REVEAL（滚动进入视口时上浮 + 渐清）
+   - 初始态：媒体层透明、下移 28px、模糊 10px；骨架占位仍可见
+   - 结束态：透明 1、位移 0、模糊 0；过渡完成后移除状态类回到基础态
+   - 触发时机：卡片顶部越过滚动容器视口底部上方 10% 处（IntersectionObserver，仅观察
+     渲染时不在视口内的项；单向一次，滚回不重播；同一行按列错峰 60ms，最多 180ms）
+   - 动画：0.85s cubic-bezier(0.22, 1, 0.36, 1)，只动 opacity / transform / filter
+   - 桌面与移动端共用同一套参数，触发带按视口高度比例计算；无 scroll 事件监听
+══════════════════════════════════════════════════════════════ */
+const REVEAL_TRIGGER_RATIO = 0.10;   // 视口底部触发带：卡片露出约 10% 视口高度后开始
+const REVEAL_STAGGER_MS    = 60;     // 同一行按列错峰
+const REVEAL_MAX_STAGGER   = 3;      // 错峰最多 3 列（180ms）
+const REVEAL_TIMEOUT_MS    = 1800;   // 0.85s 动画 + 最大错峰 180ms 的兜底清理（transitionend 未触发时）
+const reducedMotion = (typeof window.matchMedia === 'function')
+  ? window.matchMedia('(prefers-reduced-motion: reduce)')
+  : { matches: false };
+
+let revealObserver = null;
+let revealResizeTimer = 0;
+
+/* 以当前滚动视口高度创建观察器：root = .main，底部内缩 10% 作为触发线 */
+function ensureRevealObserver() {
+  if (typeof IntersectionObserver === 'undefined') return null;   // 不支持则不做滚动显现，全部即时可见
+  const main = document.getElementById('main');
+  const margin = Math.round((main.clientHeight || window.innerHeight) * REVEAL_TRIGGER_RATIO);
+  if (revealObserver) revealObserver.disconnect();
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (!entry.isIntersecting) return;
+      observer.unobserve(entry.target);   // 单向一次触发
+      triggerReveal(entry.target);
+    });
+  }, { root: main, rootMargin: `0px 0px -${margin}px 0px`, threshold: 0 });
+  revealObserver = observer;
+  return observer;
+}
+
+/* 观察 / 重新观察所有仍待显现的项（渲染后、视口尺寸变化后重建触发带） */
+function observePendingReveal() {
+  const observer = ensureRevealObserver();
+  if (!observer) return;
+  document.querySelectorAll('.gallery-item.reveal-pending:not(.is-revealing)').forEach((item) => {
+    observer.observe(item);
+  });
+}
+
+/* 触发单张显现：加 .is-revealing 开始过渡；transitionend 或超时兜底后清理状态类 */
+function triggerReveal(item) {
+  if (!item.classList.contains('reveal-pending') || item.classList.contains('is-revealing')) return;
+  item.classList.add('is-revealing');
+
+  const layer = item.querySelector('.gallery-reveal');
+  let done = false, timer = 0;
+
+  function finish() {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    if (layer) layer.removeEventListener('transitionend', onEnd);
+    item.classList.remove('reveal-pending', 'is-revealing');   // 结束态 = 基础态，无跳变
+    item.style.removeProperty('--reveal-delay');
+  }
+  function onEnd(e) {
+    if (e.target !== layer) return;   // 忽略子元素（如 img 自身过渡）冒泡上来的事件
+    if (e.propertyName === 'opacity' || e.propertyName === 'transform' || e.propertyName === 'filter') finish();
+  }
+
+  // 减少动态效果：无上浮 / 模糊 / 过渡，直接显隐切换
+  if (reducedMotion.matches || !layer) { finish(); return; }
+
+  layer.addEventListener('transitionend', onEnd);
+  const delay = parseFloat(item.style.getPropertyValue('--reveal-delay')) || 0;
+  timer = setTimeout(finish, REVEAL_TIMEOUT_MS + delay);
+}
+
+/* 渲染后调用：把创建时预置的待显现态分拣——视口内的项直接回到可见基础态（骨架即时出现），
+   视口外的项保留待显现并交给观察器；不支持 IntersectionObserver 时全部即时可见 */
+function setupScrollReveal() {
+  const live = galleryControllers.filter(c => !c.disposed);
+  const releaseAll = () => live.forEach((ctrl) => {
+    ctrl.item.classList.remove('reveal-pending', 'reveal-init');
+    ctrl.item.style.removeProperty('--reveal-delay');
+  });
+
+  if (revealObserver) revealObserver.disconnect();
+  if (typeof IntersectionObserver === 'undefined') { releaseAll(); return; }
+
+  try {
+    const main = document.getElementById('main');
+    const viewTop = main.getBoundingClientRect().top;
+    const viewBottom = viewTop + (main.clientHeight || window.innerHeight);
+
+    // 当前列位置（按 left 排序）→ 同一行从左到右错峰
+    const lefts = [...new Set(live.map(c => Math.round(c.item.getBoundingClientRect().left)))].sort((a, b) => a - b);
+
+    live.forEach((ctrl) => {
+      const rect = ctrl.item.getBoundingClientRect();
+      if (rect.bottom > viewTop && rect.top < viewBottom) {
+        // 当前视口内：不参与滚动显现（reveal-init 仍生效，移除类不会触发过渡）
+        ctrl.item.classList.remove('reveal-pending', 'reveal-init');
+        return;
+      }
+      const col = Math.max(0, lefts.indexOf(Math.round(rect.left)));
+      ctrl.item.style.setProperty('--reveal-delay', `${Math.min(col, REVEAL_MAX_STAGGER) * REVEAL_STAGGER_MS}ms`);
+      ctrl.item.classList.remove('reveal-init');   // 待显现值不变，仅恢复以后触发时的过渡
+    });
+    observePendingReveal();
+  } catch (err) {
+    console.warn('[gallery] 滚动显现初始化失败，图片改为即时可见：', err);
+    releaseAll();
+  }
+}
+
+/* 视口高度变化（旋转 / 缩放 / 移动端地址栏收放）后，按新视口重建触发带 */
+window.addEventListener('resize', () => {
+  clearTimeout(revealResizeTimer);
+  revealResizeTimer = setTimeout(observePendingReveal, 150);
+}, { passive: true });
 
 /* ══════════════════════════════════════════════════════════════
    MOBILE SCROLL OBSERVER (移动端中心视野自动聚焦)
