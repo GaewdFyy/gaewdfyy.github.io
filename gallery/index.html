@@ -632,10 +632,13 @@
 
       .gallery-wrap { padding: 1.8rem 1.25rem 4rem; }
 
-      /* 移动端图廊：每行两张；横向图片（.is-landscape，宽 > 高）占满整行，每行一张
-         （Masonry 按列跨度自动把 100% 宽的卡片放到整行，竖图仍两列错落） */
+      /* 移动端图廊：每行两张；横图（.is-landscape）与落单竖图（.is-solo-portrait）占满整行。
+         落单竖图 = 同月内竖图两两配对后余下的一张（月末或横图前），改为整行竖版大图，避免右侧留白；
+         成对竖图仍两列。Masonry 按列跨度自动把 100% 宽的卡片放到整行。
+         注意：本规则只在移动端断点内生效，桌面 3–4 列布局保持不变。 */
       .grid-sizer, .gallery-item { width: calc(50% - 8px); }
-      .gallery-item.is-landscape { width: 100%; }
+      .gallery-item.is-landscape,
+      .gallery-item.is-solo-portrait { width: 100%; }
       
       .detail-overlay { align-items: flex-end; }
       .detail-panel {
@@ -1198,6 +1201,30 @@ function layoutGrid(grid) {
   }
 }
 
+/* ── 移动端落单竖图：同月内竖图按顺序两两配对，余下的一张（月末 / 横图前）标记占满整行 ──
+   横图（.is-landscape）与当前落单项会占满整行，Masonry 会重置两列高度；
+   因此“落单”只取决于同月 DOM 顺序：连续竖图两两成对，奇数个时最后一张落单。
+   必须在本组 Masonry 测量列宽之前调用；方向变化（元数据缺失回填）时再次调用即可。 */
+function syncSoloPortraits(grid) {
+  let pending = null;   // 当前等待与下一张竖图配对的卡片
+  [...grid.querySelectorAll('.gallery-item')].forEach((it) => {
+    if (it.classList.contains('is-landscape')) {
+      if (pending) pending.classList.add('is-solo-portrait');   // 横图会另起整行：前面的竖图落单
+      pending = null;
+      it.classList.remove('is-solo-portrait');
+      return;
+    }
+    if (pending) {                                             // 两张竖图配成一行
+      pending.classList.remove('is-solo-portrait');
+      it.classList.remove('is-solo-portrait');
+      pending = null;
+    } else {
+      pending = it;
+    }
+  });
+  if (pending) pending.classList.add('is-solo-portrait');      // 月末仍落单
+}
+
 /* ── 单张图片：骨架占位 → 模糊渐清；每张独立管理自己的加载状态 ── */
 function createGalleryItem(photo) {
   const item = document.createElement('div');
@@ -1255,9 +1282,14 @@ function createGalleryItem(photo) {
     const actual = nw / nh;
     const wasLandscape = item.classList.contains('is-landscape');
     const isLandscape = nw > nh;
-    if (wasLandscape !== isLandscape) item.classList.toggle('is-landscape', isLandscape);
+    const flipped = wasLandscape !== isLandscape;
+    if (flipped) {
+      item.classList.toggle('is-landscape', isLandscape);
+      const grid = item.closest('.grid');
+      if (grid) syncSoloPortraits(grid);   // 方向变化会改变同月竖图的配对，先重算落单竖图
+    }
     const current = parseFloat(item.style.getPropertyValue('--ar'));
-    if (wasLandscape === isLandscape && Number.isFinite(current) && Math.abs(current - actual) < 0.005) return;
+    if (!flipped && Number.isFinite(current) && Math.abs(current - actual) < 0.005) return;
     item.style.setProperty('--ar', String(actual));
     relayoutGallery();
   }
@@ -1381,6 +1413,8 @@ function renderGallery() {
     section.appendChild(grid);
     galleryRoot.appendChild(section);
 
+    // 移动端：先标记落单竖图（占满整行），再让 Masonry 测量列宽
+    syncSoloPortraits(grid);
     // 骨架已按真实宽高比撑开每一项：立即排版，不等图片加载
     layoutGrid(grid);
   });
