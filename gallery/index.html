@@ -11,8 +11,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300;1,400&family=Outfit:wght@200;300;400&display=swap" rel="stylesheet">
   <!-- 照片分享卡片（独立样式，仅作用于 .share-card 内） -->
   <link rel="stylesheet" href="./share-card.css">
-  <script src="https://cdn.jsdelivr.net/npm/masonry-layout@4/dist/masonry.pkgd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/imagesloaded@5/imagesloaded.pkgd.min.js"></script>
+  <!-- defer：CDN 脚本不再阻塞首屏解析与骨架屏绘制；执行顺序仍早于页尾的 module 脚本 -->
+  <script src="https://cdn.jsdelivr.net/npm/masonry-layout@4/dist/masonry.pkgd.min.js" defer></script>
   <style>
     /* ── Design tokens ──────────────────────────────────────── */
     :root {
@@ -32,6 +32,8 @@
       --sidebar-header-h: 64px;   /* Sidebar Header 固定高度（折叠/展开一致） */
       --sb-motion: 0.36s cubic-bezier(0.2, 0, 0, 1); /* 侧栏折叠/展开统一动效 */
       --header-h: 64px; /* 主内容区顶栏高度（与 Sidebar Header 对齐） */
+      /* 图廊骨架占位底色：跟随动态主题的低饱和中性色（由 surface 系 token 混合而来） */
+      --skeleton-base: color-mix(in srgb, var(--surface-variant) 84%, var(--surface) 16%);
     }
 
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -348,6 +350,37 @@
     /* ── Main scroll area ───────────────────────────────────── */
     .main { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; min-width: 0; }
 
+    /* ── Gallery loading progress（图廊区域顶部的纤细线性进度条） ──
+       贴附在滚动容器顶部：不占布局高度、不显示百分比 / 文字 / 图标。
+       状态：.is-visible 显示；.is-indeterminate 不确定进度；.is-complete 完成。 */
+    .gallery-progress {
+      position: sticky; top: 0; z-index: 40;
+      height: 3px; margin-bottom: -3px;
+      overflow: hidden; pointer-events: none;
+      background: color-mix(in srgb, var(--primary) 13%, transparent);
+      opacity: 0;
+      transition: opacity 0.5s ease;
+    }
+    .gallery-progress.is-visible { opacity: 1; }
+    .gallery-progress-bar {
+      height: 100%; width: 100%;
+      background: var(--primary);
+      border-radius: 0 3px 3px 0;
+      transform-origin: 0 50%;
+      transform: scaleX(0);
+      transition: transform 0.42s cubic-bezier(0.2, 0, 0, 1);
+    }
+    .gallery-progress.is-complete .gallery-progress-bar { transition-duration: 0.24s; }
+    .gallery-progress.is-indeterminate .gallery-progress-bar {
+      width: 35%; border-radius: 3px;
+      transform: none;
+      animation: gallery-progress-slide 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+    @keyframes gallery-progress-slide {
+      0%   { transform: translateX(-110%); }
+      100% { transform: translateX(300%); }
+    }
+
     /* ── Gallery ────────────────────────────────────────────── */
     .gallery-wrap { padding: 2.5rem 2.5rem 5rem; }
     .month-group { margin-bottom: 0.5rem; scroll-margin-top: 16px; }
@@ -364,23 +397,74 @@
     .grid-sizer, .gallery-item { width: calc(25% - 12px); }
     .gutter-sizer { width: 16px; }
 
+    /* 卡片：由 --ar（构建时读出的真实宽高比）直接撑开高度，
+       骨架期与图片加载后尺寸完全一致，不产生布局偏移 */
     .gallery-item {
       margin-bottom: 16px; cursor: pointer;
       position: relative; overflow: hidden; border-radius: 10px;
-      opacity: 0; animation: rise 0.5s ease forwards;
+      aspect-ratio: var(--ar, 3 / 2);
+      background: var(--skeleton-base);
+      -webkit-tap-highlight-color: transparent;
     }
-    @keyframes rise { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:none; } }
-    .gallery-item img { width: 100%; display: block; border-radius: 10px; transition: transform 0.5s ease; }
+
+    /* 骨架占位层：与卡片同尺寸同圆角，图片就绪后随 .is-loading 移除而淡出 */
+    .gallery-skeleton {
+      position: absolute; inset: 0; z-index: 1;
+      border-radius: inherit; overflow: hidden;
+      background:
+        linear-gradient(150deg,
+          color-mix(in srgb, var(--surface-variant) 88%, var(--on-surface) 5%) 0%,
+          color-mix(in srgb, var(--surface-variant) 94%, var(--surface) 6%) 52%,
+          color-mix(in srgb, var(--surface-variant) 86%, var(--surface) 14%) 100%);
+      opacity: 0;
+      transition: opacity 0.55s cubic-bezier(0.22, 0.61, 0.36, 1);
+    }
+    .gallery-item.is-loading .gallery-skeleton { opacity: 1; }
+
+    /* 极轻的流光扫过：低对比、慢速、带停顿，不做闪烁 */
+    .gallery-skeleton::after {
+      content: ''; position: absolute; inset: 0;
+      background: linear-gradient(105deg,
+        transparent 28%,
+        color-mix(in srgb, var(--on-surface) 5%, transparent) 48%,
+        transparent 70%);
+      transform: translateX(-100%);
+      opacity: 0;
+    }
+    .gallery-item.is-loading .gallery-skeleton::after {
+      opacity: 1;
+      animation: skeleton-sheen 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+    @keyframes skeleton-sheen {
+      0%        { transform: translateX(-100%); }
+      55%, 100% { transform: translateX(100%); }
+    }
+
+    /* 真实图片：默认就是正常可见（JS 失效时不会永久隐藏）。
+       加载中由 .is-loading 预置 blur(12px) + opacity 0；
+       就绪后移除该类，平滑过渡到清晰原图 —— Blur-up Reveal */
+    .gallery-item img {
+      position: absolute; inset: 0; z-index: 2;
+      width: 100%; height: 100%; object-fit: cover; display: block;
+      border-radius: inherit;
+      opacity: 1; filter: none;
+      transition: opacity 0.7s cubic-bezier(0.22, 0.61, 0.36, 1),
+                  filter  0.7s cubic-bezier(0.22, 0.61, 0.36, 1),
+                  transform 0.5s ease;
+    }
+    .gallery-item.is-loading img { opacity: 0; filter: blur(12px); }
     .gallery-item:hover img { transform: scale(1.05); }
 
     .item-hover-caption {
-      position: absolute; inset: 0; border-radius: 10px;
+      position: absolute; inset: 0; z-index: 3; border-radius: 10px;
       display: flex; flex-direction: column; justify-content: flex-end;
       padding: 1rem 0.9rem 0.85rem;
       background: linear-gradient(to top, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.14) 55%, transparent 100%);
       opacity: 0; transition: opacity 0.28s ease; pointer-events: none;
     }
     .gallery-item:hover .item-hover-caption { opacity: 1; }
+    /* 加载中不提前露出悬停 / 移动端聚焦文案，随真实图片一起显现 */
+    .gallery-item.is-loading:not(.is-loaded) .item-hover-caption { opacity: 0; }
     .caption-en {
       font-family: 'Cormorant Garamond', serif; font-style: italic; font-weight: 300;
       font-size: 1.62rem; color: #fff; line-height: 1.2;
@@ -556,6 +640,13 @@
       .logo-hint, .logo-mark {
         transition-duration: 0.01ms !important;
       }
+      /* 图廊加载：去掉模糊渐清与流光，骨架 → 图片改为即时切换；进度条保留必要的滑动指示 */
+      .gallery-item img { transition: none !important; }
+      .gallery-item.is-loading img { filter: none; }
+      .gallery-skeleton { transition: none !important; }
+      .gallery-item.is-loading .gallery-skeleton::after { animation: none; opacity: 0; }
+      .gallery-progress, .gallery-progress-bar { transition: none !important; }
+      .gallery-progress.is-indeterminate .gallery-progress-bar { animation-duration: 2.6s; }
     }
   </style>
 </head>
@@ -636,6 +727,10 @@
     </header>
 
     <main class="main" id="main">
+      <!-- 图廊加载进度条：贴在内容区顶部，仅用颜色条表达加载状态 -->
+      <div class="gallery-progress" id="galleryProgress" role="progressbar" aria-label="图片加载进度" aria-valuemin="0" aria-valuemax="100" aria-hidden="true">
+        <div class="gallery-progress-bar"></div>
+      </div>
       <div class="gallery-wrap">
         <div id="galleryRoot"></div>
         <div class="empty-state" id="emptyState">
@@ -682,6 +777,11 @@
 import { argbFromRgb, themeFromSourceColor, hexFromArgb }
   from 'https://esm.sh/@material/material-color-utilities@0.3.0';
 import { initShareCard } from './share-card.js';
+
+/* 图廊加载进度条：照片数据尚未到达、无法计算真实进度时，先以不确定进度呈现
+   （initGalleryProgress 为函数声明，定义见下方加载体验模块） */
+const progress = initGalleryProgress();
+progress.indeterminate();
 
 /* ── 照片数据 ────────────────────────────────────────────────
    数据来源：source/_data/gallery.yml
@@ -933,10 +1033,253 @@ function selectTag(tag) {
   updatePageTitle();
 }
 
+/* ══════════════════════════════════════════════════════════════
+   GALLERY LOADING EXPERIENCE
+   全网格骨架占位（按真实宽高比）→ 顶部真实进度条 → 模糊渐清（Blur-up）
+   - 首批：首屏可见 + 紧邻的少量图片，立即 eager 加载并计入进度条
+   - 其余：保持原生 loading="lazy"，进入加载后各自独立执行 blur-up
+   - 每张图独立管理状态；load / decode / error / 超时 / 快速切换标签均有防护
+══════════════════════════════════════════════════════════════ */
+const FIRST_BATCH_FALLBACK    = 4;       // 首批无法计算时的兜底数量（保持在可视区附近的量级）
+const IMAGE_SETTLE_TIMEOUT_MS = 15000;   // 首批单图最长计入等待：超时也结束本次任务，进度条不会卡住
+const PROGRESS_HOLD_MS        = 260;     // 进度条到 100% 后的短暂停留
+const PROGRESS_FADE_MS        = 520;     // 略长于 CSS opacity 淡出（0.5s），确保完全隐藏后再复位
+
+/* ── 顶部线性进度条：确定 / 不确定 / 完成淡出 ───────────────── */
+function initGalleryProgress() {
+  const el  = document.getElementById('galleryProgress');
+  const bar = el ? el.querySelector('.gallery-progress-bar') : null;
+  if (!el || !bar) return { indeterminate() {}, begin() {}, tick() {}, hide() {} };
+
+  let token = 0;           // 每次切换任务递增，让旧的延时回调自动失效
+  let mode = 'idle';       // idle | indeterminate | determinate
+  let total = 0, done = 0;
+  let holdTimer = 0, fadeTimer = 0;
+
+  function clearTimers() {
+    clearTimeout(holdTimer); clearTimeout(fadeTimer);
+    holdTimer = fadeTimer = 0;
+  }
+  function syncAria() {
+    const visible = el.classList.contains('is-visible');
+    el.setAttribute('aria-hidden', String(!visible));
+    if (visible && mode === 'determinate' && total > 0) {
+      el.setAttribute('aria-valuenow', String(Math.round((done / total) * 100)));
+    } else {
+      el.removeAttribute('aria-valuenow');
+    }
+  }
+
+  /* 无法准确计算进度时（照片数据尚未到达）使用不确定进度模式，不伪造百分比 */
+  function indeterminate() {
+    token += 1; clearTimers();
+    mode = 'indeterminate'; total = 0; done = 0;
+    el.classList.remove('is-complete');
+    bar.style.transform = '';
+    el.classList.add('is-indeterminate', 'is-visible');
+    syncAria();
+  }
+
+  /* 以真实的首批待加载图片数量开始一段可计算的进度 */
+  function begin(totalCount) {
+    token += 1; clearTimers();
+    if (!(totalCount > 0)) { hide(); return; }
+    mode = 'determinate'; total = totalCount; done = 0;
+    el.classList.remove('is-indeterminate', 'is-complete');
+    bar.style.transform = 'scaleX(0)';
+    el.classList.add('is-visible');
+    syncAria();
+  }
+
+  /* 每张首批图片处理完毕（显现 / 失败 / 超时）各调用一次 */
+  function tick() {
+    if (mode !== 'determinate' || done >= total) return;
+    done += 1;
+    bar.style.transform = `scaleX(${(done / total).toFixed(4)})`;
+    syncAria();
+    if (done < total) return;
+
+    // 首批全部结束：推进到完成态 → 短暂停留 → 平滑淡出
+    const mine = token;
+    el.classList.add('is-complete');
+    holdTimer = setTimeout(() => {
+      if (mine !== token) return;
+      el.classList.remove('is-visible');
+      syncAria();
+      fadeTimer = setTimeout(() => {
+        if (mine !== token) return;
+        el.classList.remove('is-complete');
+        bar.style.transform = 'scaleX(0)';
+        mode = 'idle';
+      }, PROGRESS_FADE_MS);
+    }, PROGRESS_HOLD_MS);
+  }
+
+  /* 没有可追踪的任务：直接复位并淡出 */
+  function hide() {
+    token += 1; clearTimers();
+    mode = 'idle'; total = 0; done = 0;
+    el.classList.remove('is-visible', 'is-indeterminate', 'is-complete');
+    bar.style.transform = 'scaleX(0)';
+    syncAria();
+  }
+
+  return { indeterminate, begin, tick, hide };
+}
+
+/* ── 排版：每一项已有确定的宽高比，骨架即可直接 Masonry，无需等图片 ── */
+function layoutGrid(grid) {
+  if (!window.Masonry) return null;   // CDN 不可用时退化为普通文档流，骨架与图片仍按比例占位
+  try {
+    return new window.Masonry(grid, {
+      itemSelector: '.gallery-item',
+      columnWidth:  '.grid-sizer',
+      gutter:       '.gutter-sizer',
+      percentPosition: true,
+    });
+  } catch (err) {
+    console.warn('[gallery] Masonry 排版失败：', err);
+    return null;
+  }
+}
+
+/* ── 单张图片：骨架占位 → 模糊渐清；每张独立管理自己的加载状态 ── */
+function createGalleryItem(photo) {
+  const item = document.createElement('div');
+  item.className = 'gallery-item is-loading';
+
+  // 构建时写入的真实宽高比 → 占位区域与最终显示尺寸完全一致（避免布局偏移）
+  const metaRatio = (photo.w > 0 && photo.h > 0) ? photo.w / photo.h : null;
+  if (metaRatio) item.style.setProperty('--ar', String(metaRatio));
+
+  const skeleton = document.createElement('div');
+  skeleton.className = 'gallery-skeleton';
+  skeleton.setAttribute('aria-hidden', 'true');
+
+  const img = document.createElement('img');
+  img.alt = photo.title || '';
+  img.crossOrigin = 'anonymous';
+  img.decoding = 'async';
+  img.loading = 'lazy';     // 默认懒加载；首批由 markTracked 提升为 eager，URL 只请求一次
+
+  const cap = document.createElement('div');
+  cap.className = 'item-hover-caption';
+  cap.innerHTML = `<span class="caption-en">${photo.title}</span><span class="caption-zh">${photo.loc}</span>`;
+
+  item.append(skeleton, img, cap);
+  item.addEventListener('click', () => openDetail(photo, img));
+
+  /* —— 图片状态机（闭包私有，重复事件只会生效一次） —— */
+  let tracked  = false;    // 是否计入首批进度
+  let counted  = false;    // 是否已向进度条上报
+  let revealed = false;    // 是否已显现 / 已按失败处理
+  let disposed = false;    // 所属渲染是否已被新一次渲染取代
+  let timer    = 0;
+
+  function countOnce() {
+    if (!tracked || counted || disposed) return;
+    counted = true;
+    clearTimeout(timer);
+    progress.tick();
+  }
+
+  /* 元数据缺失或与实际尺寸不符时，按真实比例修正占位后再显现（正常路径不会触发重排） */
+  function correctAspect() {
+    const nw = img.naturalWidth, nh = img.naturalHeight;
+    if (!(nw > 0 && nh > 0)) return;
+    const actual = nw / nh;
+    const current = parseFloat(item.style.getPropertyValue('--ar'));
+    if (Number.isFinite(current) && Math.abs(current - actual) < 0.005) return;
+    item.style.setProperty('--ar', String(actual));
+    relayoutGallery();
+  }
+
+  function reveal() {
+    if (revealed || disposed) return;
+    revealed = true;
+    item.classList.remove('is-loading');   // 骨架淡出 + 图片由 blur(12px) 渐清至清晰
+    item.classList.add('is-loaded');
+    countOnce();
+  }
+
+  function handleLoad() {
+    if (revealed || disposed) return;
+    correctAspect();
+    // 等解码完成再显现，确保过渡作用在已经可绘制的像素上
+    let ready;
+    try { ready = img.decode ? img.decode() : Promise.resolve(); }
+    catch (err) { ready = Promise.resolve(); }
+    ready.catch(() => {}).then(reveal);
+  }
+
+  function handleError() {
+    if (revealed || disposed) return;
+    revealed = true;
+    item.classList.remove('is-loading');   // 骨架淡出，交还浏览器默认的失败占位
+    item.classList.add('is-error');
+    countOnce();                           // 失败同样视为本次加载结束
+  }
+
+  img.addEventListener('load', handleLoad, { once: true });
+  img.addEventListener('error', handleError, { once: true });
+  img.src = photo.src;
+  // 内存缓存命中时可能不会再派发 load，主动补一次判定
+  if (img.complete && img.naturalWidth > 0) handleLoad();
+
+  return {
+    item, img,
+    /* 纳入首批：提升为 eager（首屏内的给 high 优先级），并开启超时兜底 */
+    markTracked(priority) {
+      if (tracked || disposed) return;
+      tracked = true;
+      img.loading = 'eager';
+      if (priority) { try { img.fetchPriority = priority; } catch (err) {} }
+      if (revealed) { countOnce(); return; }
+      timer = setTimeout(countOnce, IMAGE_SETTLE_TIMEOUT_MS);
+    },
+    dispose() {
+      disposed = true;
+      clearTimeout(timer);
+    }
+  };
+}
+
+/* ── 首批集合：首屏可见 + 紧邻首屏下方的一行（按实际排版位置，其余继续懒加载） ── */
+function pickFirstBatch(controllers) {
+  const main = document.getElementById('main');
+  const viewTop = main.getBoundingClientRect().top;
+  const viewBottom = viewTop + (main.clientHeight || window.innerHeight);
+  const visible = [], below = [];
+  const lefts = new Set();
+
+  controllers.forEach((ctrl) => {
+    const rect = ctrl.item.getBoundingClientRect();
+    if (rect.height <= 0) return;                  // 未参与布局（隐藏）的项跳过
+    lefts.add(Math.round(rect.left));
+    if (rect.bottom > viewTop && rect.top < viewBottom) visible.push(ctrl);
+    else if (rect.top >= viewBottom) below.push({ ctrl, top: rect.top, left: rect.left });
+  });
+
+  // 紧邻首屏下方：按视觉位置（自上而下、自左而右）取下一行，数量不超过当前列数
+  const cols = Math.max(1, lefts.size);
+  below.sort((a, b) => (a.top - b.top) || (a.left - b.left));
+  const adjacent = below.slice(0, cols).map((b) => b.ctrl);
+
+  const batch = visible.concat(adjacent);
+  if (!batch.length) batch.push(...controllers.slice(0, FIRST_BATCH_FALLBACK));
+  return { batch, visible: new Set(visible) };
+}
+
 /* ── Gallery Render ───────────────────────────────────────── */
 const galleryRoot = document.getElementById('galleryRoot');
+let renderSequence = 0;
+let galleryControllers = [];
 
 function renderGallery() {
+  const seq = renderSequence + 1;
+  renderSequence = seq;
+  galleryControllers.forEach(c => c.dispose());
+  galleryControllers = [];
   galleryRoot.innerHTML = '';
   let anyVisible = false;
 
@@ -962,39 +1305,34 @@ function renderGallery() {
     grid.innerHTML = '<div class="grid-sizer"></div><div class="gutter-sizer"></div>';
 
     visible.forEach(p => {
-      const item = document.createElement('div');
-      item.className = 'gallery-item';
-
-      const img = document.createElement('img');
-      img.src = p.src; img.alt = p.title; img.crossOrigin = 'anonymous'; img.loading = 'lazy';
-
-      const cap = document.createElement('div');
-      cap.className = 'item-hover-caption';
-      cap.innerHTML = `<span class="caption-en">${p.title}</span><span class="caption-zh">${p.loc}</span>`;
-
-      item.appendChild(img);
-      item.appendChild(cap);
-      item.addEventListener('click', () => openDetail(p, img));
-      grid.appendChild(item);
+      const ctrl = createGalleryItem(p);
+      galleryControllers.push(ctrl);
+      grid.appendChild(ctrl.item);
     });
 
     section.appendChild(grid);
     galleryRoot.appendChild(section);
 
-    imagesLoaded(grid, () => {
-      new Masonry(grid, {
-        itemSelector: '.gallery-item',
-        columnWidth:  '.grid-sizer',
-        gutter:       '.gutter-sizer',
-        percentPosition: true,
-      });
-      updateSubActive();
-      updateScrollObserver(); // 移动端滚动聚焦重新绑定
-    });
+    // 骨架已按真实宽高比撑开每一项：立即排版，不等图片加载
+    layoutGrid(grid);
   });
 
   document.getElementById('emptyState').classList.toggle('show', !anyVisible);
+
+  // 首批：首屏可见 + 紧邻的少量图片 → eager / 高优先级 / 计入进度条
+  let firstBatch = [], visibleSet = new Set();
+  try {
+    ({ batch: firstBatch, visible: visibleSet } = pickFirstBatch(galleryControllers));
+  } catch (err) {
+    console.warn('[gallery] 首批图片计算失败，退化为前几张：', err);
+    firstBatch = galleryControllers.slice(0, FIRST_BATCH_FALLBACK);
+    visibleSet = new Set(firstBatch);
+  }
+  progress.begin(firstBatch.length);
+  firstBatch.forEach(ctrl => ctrl.markTracked(visibleSet.has(ctrl) ? 'high' : ''));
+
   updateSubActive();
+  updateScrollObserver(); // 移动端滚动聚焦重新绑定
 }
 
 /* ══════════════════════════════════════════════════════════════
