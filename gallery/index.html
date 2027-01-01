@@ -11,8 +11,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300;1,400&family=Outfit:wght@200;300;400&display=swap" rel="stylesheet">
   <!-- 照片分享卡片（独立样式，仅作用于 .share-card 内） -->
   <link rel="stylesheet" href="./share-card.css">
-  <!-- defer：CDN 脚本不再阻塞首屏解析与骨架屏绘制；执行顺序仍早于页尾的 module 脚本 -->
-  <script src="https://cdn.jsdelivr.net/npm/masonry-layout@4/dist/masonry.pkgd.min.js" defer></script>
+  <!-- 站点自托管（不再依赖 jsDelivr / esm.sh，避免部分网络无法访问时排版退化或图廊空白） -->
+  <!-- defer：脚本不再阻塞首屏解析与骨架屏绘制；执行顺序仍早于页尾的 module 脚本 -->
+  <script src="./vendor/masonry.pkgd.min.js" defer></script>
   <style>
     /* ── Design tokens ──────────────────────────────────────── */
     :root {
@@ -833,7 +834,7 @@
 
 <script type="module">
 import { argbFromRgb, themeFromSourceColor, hexFromArgb }
-  from 'https://esm.sh/@material/material-color-utilities@0.3.0';
+  from './vendor/material-color-utilities.mjs';
 import { initShareCard } from './share-card.js';
 
 /* 图廊加载进度条：照片数据尚未到达、无法计算真实进度时，先以不确定进度呈现
